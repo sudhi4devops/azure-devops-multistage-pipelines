@@ -1,0 +1,22 @@
+parameters:
+  - name: url
+    type: string
+  - name: retries
+    type: number
+    default: 10
+
+steps:
+  - bash: |
+      set -euo pipefail
+      for i in $(seq 1 ${{ parameters.retries }}); do
+        code=$(curl -s -o /dev/null -w '%{http_code}' "${{ parameters.url }}/health" || true)
+        if [ "$code" = "200" ]; then
+          echo "Smoke test passed on attempt $i"
+          exit 0
+        fi
+        echo "Attempt $i: got HTTP $code, retrying in 10s"
+        sleep 10
+      done
+      echo "##vso[task.logissue type=error]Smoke test failed for ${{ parameters.url }}"
+      exit 1
+    displayName: Smoke test ${{ parameters.url }}

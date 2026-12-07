@@ -1,0 +1,6 @@
+variables:
+  environmentName: "staging"
+  azureServiceConnection: "sc-azure-staging"
+  resourceGroup: "rg-orders-staging"
+  webAppName: "app-orders-api-staging"
+  appServiceSku: "S1"

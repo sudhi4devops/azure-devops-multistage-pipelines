@@ -1,0 +1,44 @@
+parameters:
+  - name: pythonVersion
+    type: string
+  - name: artifactName
+    type: string
+
+jobs:
+  - job: Build
+    displayName: Lint, test and package
+    steps:
+      - template: ../steps/python-setup.yml
+        parameters:
+          pythonVersion: ${{ parameters.pythonVersion }}
+
+      - script: ruff check app
+        displayName: Lint (ruff)
+
+      - script: |
+          pytest app/tests \
+            --junitxml=$(Build.ArtifactStagingDirectory)/test-results.xml \
+            --cov=app/src --cov-report=xml:$(Build.ArtifactStagingDirectory)/coverage.xml
+        displayName: Unit tests with coverage
+
+      - task: PublishTestResults@2
+        condition: succeededOrFailed()
+        inputs:
+          testResultsFiles: $(Build.ArtifactStagingDirectory)/test-results.xml
+          testRunTitle: Unit tests
+
+      - task: PublishCodeCoverageResults@2
+        inputs:
+          summaryFileLocation: $(Build.ArtifactStagingDirectory)/coverage.xml
+
+      - task: ArchiveFiles@2
+        displayName: Package application
+        inputs:
+          rootFolderOrFile: app
+          includeRootFolder: false
+          archiveType: zip
+          archiveFile: $(Build.ArtifactStagingDirectory)/app-$(Build.BuildNumber).zip
+
+      - publish: $(Build.ArtifactStagingDirectory)
+        artifact: ${{ parameters.artifactName }}
+        displayName: Publish build artifact

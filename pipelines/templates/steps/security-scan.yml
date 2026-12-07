@@ -1,0 +1,18 @@
+parameters:
+  - name: scanPath
+    type: string
+    default: "$(Build.SourcesDirectory)"
+
+steps:
+  - script: |
+      pip install pip-audit bandit
+      pip-audit -r app/requirements.txt
+    displayName: Dependency vulnerability scan (pip-audit)
+
+  - script: bandit -r app/src -ll
+    displayName: Static security analysis (bandit)
+
+  - script: |
+      curl -sSfL https://raw.githubusercontent.com/gitleaks/gitleaks/master/install.sh | sh -s -- -b /tmp
+      /tmp/gitleaks detect --source ${{ parameters.scanPath }} --no-banner --redact
+    displayName: Secret scanning (gitleaks)

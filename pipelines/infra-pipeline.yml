@@ -1,0 +1,79 @@
+# Infrastructure pipeline: Terraform plan on PR, apply after approval
+trigger:
+  branches:
+    include: [main]
+  paths:
+    include: [infra/*]
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  terraformVersion: "1.9.8"
+  workingDirectory: infra
+
+stages:
+  - stage: Plan
+    jobs:
+      - job: Plan
+        steps:
+          - task: TerraformInstaller@1
+            inputs:
+              terraformVersion: $(terraformVersion)
+          - task: TerraformTask@5
+            displayName: terraform init
+            inputs:
+              provider: azurerm
+              command: init
+              workingDirectory: $(workingDirectory)
+              backendServiceArm: sc-azure-prod
+              backendAzureRmResourceGroupName: rg-tfstate
+              backendAzureRmStorageAccountName: sttfstatesudhi
+              backendAzureRmContainerName: tfstate
+              backendAzureRmKey: orders-api.tfstate
+          - task: TerraformTask@5
+            displayName: terraform plan
+            inputs:
+              provider: azurerm
+              command: plan
+              workingDirectory: $(workingDirectory)
+              environmentServiceNameAzureRM: sc-azure-prod
+              commandOptions: -out=$(Build.ArtifactStagingDirectory)/tfplan
+          - publish: $(Build.ArtifactStagingDirectory)/tfplan
+            artifact: tfplan
+
+  - stage: Apply
+    dependsOn: Plan
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    jobs:
+      - deployment: Apply
+        environment: infra-prod
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - checkout: self
+                - download: current
+                  artifact: tfplan
+                - task: TerraformInstaller@1
+                  inputs:
+                    terraformVersion: $(terraformVersion)
+                - task: TerraformTask@5
+                  displayName: terraform init
+                  inputs:
+                    provider: azurerm
+                    command: init
+                    workingDirectory: $(workingDirectory)
+                    backendServiceArm: sc-azure-prod
+                    backendAzureRmResourceGroupName: rg-tfstate
+                    backendAzureRmStorageAccountName: sttfstatesudhi
+                    backendAzureRmContainerName: tfstate
+                    backendAzureRmKey: orders-api.tfstate
+                - task: TerraformTask@5
+                  displayName: terraform apply
+                  inputs:
+                    provider: azurerm
+                    command: apply
+                    workingDirectory: $(workingDirectory)
+                    environmentServiceNameAzureRM: sc-azure-prod
+                    commandOptions: $(Pipeline.Workspace)/tfplan/tfplan

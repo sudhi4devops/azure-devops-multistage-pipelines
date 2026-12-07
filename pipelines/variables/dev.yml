@@ -1,0 +1,6 @@
+variables:
+  environmentName: "dev"
+  azureServiceConnection: "sc-azure-dev"
+  resourceGroup: "rg-orders-dev"
+  webAppName: "app-orders-api-dev"
+  appServiceSku: "B1"

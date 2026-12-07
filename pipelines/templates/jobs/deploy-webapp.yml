@@ -1,0 +1,56 @@
+parameters:
+  - name: environmentName
+    type: string
+  - name: azureServiceConnection
+    type: string
+  - name: resourceGroup
+    type: string
+  - name: webAppName
+    type: string
+  - name: artifactName
+    type: string
+  - name: useSlotSwap
+    type: boolean
+    default: false
+
+jobs:
+  - deployment: Deploy_${{ parameters.environmentName }}
+    displayName: Deploy to ${{ parameters.environmentName }}
+    environment: orders-api-${{ parameters.environmentName }}
+    strategy:
+      runOnce:
+        deploy:
+          steps:
+            - download: current
+              artifact: ${{ parameters.artifactName }}
+
+            - task: AzureWebApp@1
+              displayName: Deploy package
+              inputs:
+                azureSubscription: ${{ parameters.azureServiceConnection }}
+                appType: webAppLinux
+                appName: ${{ parameters.webAppName }}
+                ${{ if parameters.useSlotSwap }}:
+                  deployToSlotOrASE: true
+                  resourceGroupName: ${{ parameters.resourceGroup }}
+                  slotName: staging
+                package: $(Pipeline.Workspace)/${{ parameters.artifactName }}/app-$(Build.BuildNumber).zip
+                startUpCommand: gunicorn --bind=0.0.0.0 --timeout 600 --chdir src app:app
+
+            - ${{ if parameters.useSlotSwap }}:
+                - template: ../steps/smoke-test.yml
+                  parameters:
+                    url: https://${{ parameters.webAppName }}-staging.azurewebsites.net
+
+                - task: AzureAppServiceManage@0
+                  displayName: Swap staging slot into production
+                  inputs:
+                    azureSubscription: ${{ parameters.azureServiceConnection }}
+                    action: Swap Slots
+                    webAppName: ${{ parameters.webAppName }}
+                    resourceGroupName: ${{ parameters.resourceGroup }}
+                    sourceSlot: staging
+
+            - template: ../steps/smoke-test.yml
+              parameters:
+                url: https://${{ parameters.webAppName }}.azurewebsites.net

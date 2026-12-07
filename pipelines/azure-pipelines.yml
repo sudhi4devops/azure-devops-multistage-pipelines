@@ -1,0 +1,62 @@
+# Multi-stage CI/CD for orders-api
+# Build → Security → Dev → Staging → Prod (approval + blue/green slot swap)
+
+name: $(Date:yyyyMMdd)$(Rev:.r)
+
+trigger:
+  branches:
+    include: [main, release/*]
+  paths:
+    exclude: [README.md, docs/*]
+
+pr:
+  branches:
+    include: [main]
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  - template: variables/common.yml
+  - name: isMain
+    value: ${{ eq(variables['Build.SourceBranch'], 'refs/heads/main') }}
+
+stages:
+  - stage: Build
+    displayName: Build & test
+    jobs:
+      - template: templates/jobs/build.yml
+        parameters:
+          pythonVersion: $(pythonVersion)
+          artifactName: $(artifactName)
+
+  - stage: Security
+    displayName: Security scans
+    dependsOn: Build
+    jobs:
+      - job: Scan
+        steps:
+          - template: templates/steps/python-setup.yml
+            parameters:
+              pythonVersion: $(pythonVersion)
+          - template: templates/steps/security-scan.yml
+
+  - template: templates/stages/deploy-stage.yml
+    parameters:
+      environmentName: dev
+      dependsOn: [Security]
+      condition: and(succeeded(), ne(variables['Build.Reason'], 'PullRequest'))
+
+  - template: templates/stages/deploy-stage.yml
+    parameters:
+      environmentName: staging
+      dependsOn: [Deploy_dev]
+      condition: and(succeeded(), eq(variables.isMain, true))
+
+  # Production: the "orders-api-prod" ADO environment has a manual approval check
+  - template: templates/stages/deploy-stage.yml
+    parameters:
+      environmentName: prod
+      dependsOn: [Deploy_staging]
+      useSlotSwap: true
+      condition: and(succeeded(), eq(variables.isMain, true))

@@ -1,0 +1,35 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  pipelines:
+    name: Validate ADO pipeline templates
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install pyyaml yamllint pytest
+      - name: yamllint
+        run: yamllint pipelines .github
+      - name: Template reference & parameter check
+        run: python tools/validate_templates.py pipelines
+      - name: Validator unit tests
+        run: pytest -q tests
+
+  app:
+    name: Sample app lint & test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - run: pip install -r app/requirements-dev.txt
+      - run: ruff check app tools tests
+      - run: pytest -q app/tests

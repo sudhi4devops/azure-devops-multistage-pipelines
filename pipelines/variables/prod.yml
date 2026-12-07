@@ -1,0 +1,6 @@
+variables:
+  environmentName: "prod"
+  azureServiceConnection: "sc-azure-prod"
+  resourceGroup: "rg-orders-prod"
+  webAppName: "app-orders-api-prod"
+  appServiceSku: "P1v3"

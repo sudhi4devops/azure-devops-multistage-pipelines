@@ -1,0 +1,5 @@
+variables:
+  pythonVersion: "3.12"
+  appName: "orders-api"
+  artifactName: "orders-api-package"
+  vmImage: "ubuntu-latest"

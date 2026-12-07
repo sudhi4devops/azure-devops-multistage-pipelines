@@ -1,0 +1,31 @@
+parameters:
+  - name: environmentName
+    type: string
+  - name: dependsOn
+    type: object
+    default: []
+  - name: useSlotSwap
+    type: boolean
+    default: false
+  - name: condition
+    type: string
+    default: succeeded()
+
+stages:
+  - stage: Deploy_${{ parameters.environmentName }}
+    displayName: Deploy ${{ parameters.environmentName }}
+    dependsOn: ${{ parameters.dependsOn }}
+    condition: ${{ parameters.condition }}
+    variables:
+      - template: ../../variables/common.yml
+      - template: ../../variables/${{ parameters.environmentName }}.yml
+    jobs:
+      - template: ../jobs/deploy-webapp.yml
+        parameters:
+          environmentName: ${{ parameters.environmentName }}
+          # service connections must be known at compile time, so they are derived from the parameter
+          azureServiceConnection: sc-azure-${{ parameters.environmentName }}
+          resourceGroup: rg-orders-${{ parameters.environmentName }}
+          webAppName: app-orders-api-${{ parameters.environmentName }}
+          artifactName: orders-api-package
+          useSlotSwap: ${{ parameters.useSlotSwap }}

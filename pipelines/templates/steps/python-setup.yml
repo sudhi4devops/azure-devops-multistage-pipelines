@@ -1,0 +1,23 @@
+parameters:
+  - name: pythonVersion
+    type: string
+  - name: requirementsFile
+    type: string
+    default: app/requirements-dev.txt
+
+steps:
+  - task: UsePythonVersion@0
+    displayName: Use Python ${{ parameters.pythonVersion }}
+    inputs:
+      versionSpec: ${{ parameters.pythonVersion }}
+
+  - task: Cache@2
+    displayName: Cache pip packages
+    inputs:
+      key: 'pip | "$(Agent.OS)" | ${{ parameters.requirementsFile }}'
+      path: $(Pipeline.Workspace)/.pip
+
+  - script: |
+      python -m pip install --upgrade pip
+      pip install --cache-dir $(Pipeline.Workspace)/.pip -r ${{ parameters.requirementsFile }}
+    displayName: Install dependencies
