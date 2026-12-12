@@ -34,6 +34,7 @@ flowchart LR
 | Automated **smoke tests** with retries after every deploy | `templates/steps/smoke-test.yml` |
 | PRs run build + security only; deploys only from `main` | stage `condition`s |
 | **Infrastructure pipeline**: Terraform plan → approval → apply the saved plan | `pipelines/infra-pipeline.yml` |
+| **Container build-and-scan** job template: Docker build → **Trivy** gate (HIGH/CRITICAL) → push to **ACR**; PRs scan but never push | `templates/jobs/container-build.yml`, `pipelines/container-pipeline.yml` |
 | Pipelines validated **before merge** (custom linter + yamllint) | `tools/validate_templates.py`, `.github/workflows/ci.yml` |
 
 ## Layout
@@ -42,12 +43,13 @@ flowchart LR
 pipelines/
 ├── azure-pipelines.yml          # application CI/CD entry point
 ├── infra-pipeline.yml           # Terraform plan/apply pipeline
+├── container-pipeline.yml       # container image build → Trivy scan → push to ACR
 ├── variables/                   # common + per-environment variables
 └── templates/
     ├── stages/deploy-stage.yml
-    ├── jobs/{build,deploy-webapp}.yml
+    ├── jobs/{build,deploy-webapp,container-build}.yml
     └── steps/{python-setup,security-scan,smoke-test}.yml
-app/                             # sample Flask "orders-api" + tests
+app/                             # sample Flask "orders-api" + tests + Dockerfile
 tools/validate_templates.py      # static checker for template references/parameters
 ```
 
@@ -57,6 +59,25 @@ tools/validate_templates.py      # static checker for template references/parame
 2. Create **service connections** `sc-azure-dev`, `sc-azure-staging`, `sc-azure-prod` (workload identity federation recommended).
 3. Create **environments** `orders-api-dev`, `orders-api-staging`, `orders-api-prod`; add an **Approvals** check to prod.
 4. Create a pipeline from `pipelines/azure-pipelines.yml`.
+5. For containers: create a **Docker Registry** service connection `sc-acr-orders` to your ACR and a pipeline from
+   `pipelines/container-pipeline.yml`.
+
+### Reusing the container template
+
+```yaml
+jobs:
+  - template: templates/jobs/container-build.yml
+    parameters:
+      containerRegistry: sc-acr-myteam       # Docker Registry service connection
+      acrLoginServer: acrmyteam.azurecr.io
+      repository: my-service
+      dockerfile: src/Dockerfile
+      buildContext: src
+      failOnSeverity: CRITICAL               # optional, default HIGH,CRITICAL
+```
+
+The Trivy report is published to the run's **Tests** tab. The image is only pushed when the scan passes, and
+never on pull requests in `container-pipeline.yml`.
 
 ## Template validator
 

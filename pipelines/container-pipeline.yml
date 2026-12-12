@@ -1,0 +1,48 @@
+# Container CI for orders-api: unit tests, then build → Trivy scan → push to ACR.
+# Pull requests build and scan the image but never push it.
+
+name: $(Date:yyyyMMdd)$(Rev:.r)
+
+trigger:
+  branches:
+    include: [main]
+  paths:
+    include: [app/*, pipelines/container-pipeline.yml, pipelines/templates/jobs/container-build.yml]
+
+pr:
+  branches:
+    include: [main]
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  - template: variables/common.yml
+
+stages:
+  - stage: Test
+    displayName: Lint & unit tests
+    jobs:
+      - job: UnitTests
+        steps:
+          - template: templates/steps/python-setup.yml
+            parameters:
+              pythonVersion: $(pythonVersion)
+          - script: ruff check app && pytest -q app/tests
+            displayName: ruff + pytest
+
+  - stage: Container
+    displayName: Build, scan & push image
+    dependsOn: Test
+    jobs:
+      - template: templates/jobs/container-build.yml
+        parameters:
+          # service connections must be known at compile time, so they are literals here
+          containerRegistry: sc-acr-orders
+          acrLoginServer: acrorders.azurecr.io
+          repository: orders-api
+          dockerfile: app/Dockerfile
+          buildContext: app
+          buildArguments: --build-arg APP_VERSION=$(Build.BuildNumber)
+          tagLatest: ${{ eq(variables['Build.SourceBranch'], 'refs/heads/main') }}
+          pushImage: ${{ ne(variables['Build.Reason'], 'PullRequest') }}

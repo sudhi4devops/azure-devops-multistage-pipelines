@@ -1,0 +1,115 @@
+# Build a container image, scan it with Trivy and push it to Azure Container Registry.
+# The image is only pushed if the scan finds no vulnerabilities at or above `failOnSeverity`.
+parameters:
+  - name: containerRegistry
+    type: string        # ADO Docker Registry service connection pointing at the ACR
+  - name: acrLoginServer
+    type: string        # e.g. acrorders.azurecr.io
+  - name: repository
+    type: string        # image repository inside the registry, e.g. orders-api
+  - name: dockerfile
+    type: string
+    default: Dockerfile
+  - name: buildContext
+    type: string
+    default: .
+  - name: imageTag
+    type: string
+    default: $(Build.BuildId)
+  - name: tagLatest
+    type: boolean
+    default: false
+  - name: buildArguments
+    type: string
+    default: ""
+  - name: failOnSeverity
+    type: string
+    default: HIGH,CRITICAL
+  - name: ignoreUnfixed
+    type: boolean
+    default: true
+  - name: trivyVersion
+    type: string
+    default: "0.58.1"
+  - name: pushImage
+    type: boolean
+    default: true
+  - name: jobName
+    type: string
+    default: ContainerBuild
+  - name: dependsOn
+    type: object
+    default: []
+
+jobs:
+  - job: ${{ parameters.jobName }}
+    displayName: Build, scan and push ${{ parameters.repository }}
+    dependsOn: ${{ parameters.dependsOn }}
+    variables:
+      image: ${{ parameters.acrLoginServer }}/${{ parameters.repository }}:${{ parameters.imageTag }}
+      trivyCache: $(Pipeline.Workspace)/.trivy
+    steps:
+      - task: Docker@2
+        displayName: Log in to ${{ parameters.acrLoginServer }}
+        inputs:
+          command: login
+          containerRegistry: ${{ parameters.containerRegistry }}
+
+      - task: Docker@2
+        displayName: Build image
+        inputs:
+          command: build
+          containerRegistry: ${{ parameters.containerRegistry }}
+          repository: ${{ parameters.repository }}
+          Dockerfile: ${{ parameters.dockerfile }}
+          buildContext: ${{ parameters.buildContext }}
+          arguments: ${{ parameters.buildArguments }}
+          tags: |
+            ${{ parameters.imageTag }}
+            ${{ iif(parameters.tagLatest, 'latest', '') }}
+
+      - task: Cache@2
+        displayName: Cache Trivy vulnerability DB
+        inputs:
+          key: 'trivy | "$(Agent.OS)" | ${{ parameters.trivyVersion }}'
+          path: $(trivyCache)
+
+      - bash: |
+          set -euo pipefail
+          mkdir -p "$(trivyCache)" "$(Build.ArtifactStagingDirectory)/trivy"
+          trivy() {
+            docker run --rm \
+              -v /var/run/docker.sock:/var/run/docker.sock \
+              -v "$(trivyCache):/root/.cache/trivy" \
+              -v "$(Build.ArtifactStagingDirectory)/trivy:/out" \
+              "aquasec/trivy:${{ parameters.trivyVersion }}" "$@"
+          }
+          # Full report (every severity) for the Tests tab, never fails the step
+          trivy image --no-progress --format template --template "@/contrib/junit.tpl" \
+            --output /out/trivy-junit.xml "$(image)"
+          # Gate: fail the job on findings at or above the threshold
+          trivy image --no-progress --exit-code 1 \
+            --severity "${{ parameters.failOnSeverity }}" \
+            ${{ iif(parameters.ignoreUnfixed, '--ignore-unfixed', '') }} \
+            "$(image)"
+        displayName: Vulnerability scan (Trivy, fail on ${{ parameters.failOnSeverity }})
+
+      - task: PublishTestResults@2
+        displayName: Publish Trivy results
+        condition: succeededOrFailed()
+        inputs:
+          testResultsFormat: JUnit
+          testResultsFiles: $(Build.ArtifactStagingDirectory)/trivy/trivy-junit.xml
+          testRunTitle: Trivy ${{ parameters.repository }}
+          failTaskOnFailedTests: false
+
+      - ${{ if parameters.pushImage }}:
+          - task: Docker@2
+            displayName: Push image to ${{ parameters.acrLoginServer }}
+            inputs:
+              command: push
+              containerRegistry: ${{ parameters.containerRegistry }}
+              repository: ${{ parameters.repository }}
+              tags: |
+                ${{ parameters.imageTag }}
+                ${{ iif(parameters.tagLatest, 'latest', '') }}
