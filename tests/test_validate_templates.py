@@ -32,3 +32,27 @@ def test_detects_missing_required_and_unknown_parameter(tmp_path):
     errors = validate(tmp_path)
     assert any("missing required parameter 'env'" in e for e in errors)
     assert any("undeclared parameter 'typo'" in e for e in errors)
+
+
+def test_container_pipeline_uses_container_build_template():
+    import yaml
+
+    doc = yaml.safe_load((REPO / "pipelines" / "container-pipeline.yml").read_text())
+    jobs = [j for stage in doc["stages"] for j in stage.get("jobs", [])]
+    calls = [j for j in jobs if j.get("template") == "templates/jobs/container-build.yml"]
+    assert len(calls) == 1
+    params = calls[0]["parameters"]
+    assert params["pushImage"].startswith("${{ ne(variables['Build.Reason'], 'PullRequest')")
+
+
+def test_container_build_template_scans_before_push():
+    import yaml
+
+    doc = yaml.safe_load((REPO / "pipelines" / "templates" / "jobs" / "container-build.yml").read_text())
+    steps = doc["jobs"][0]["steps"]
+    names = [s.get("displayName", "") if isinstance(s, dict) else "" for s in steps]
+    scan = next(i for i, n in enumerate(names) if n.startswith("Vulnerability scan (Trivy"))
+    push_block = next(
+        i for i, s in enumerate(steps) if isinstance(s, dict) and any("pushImage" in k for k in s)
+    )
+    assert scan < push_block
